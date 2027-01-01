@@ -33,7 +33,7 @@ Android TV 和 Android 手机在启动时后台检查版本，只更新「设置
 默认检查入口：
 
 ```text
-https://github.com/huangj17/StreamBox-APP/releases/latest/download/update.json
+https://github.com/kewab/streambox-app/releases/latest/download/update.json
 ```
 
 仓库尚未发布包含清单的版本时，手动检查会显示「暂未发布更新信息」，仍可正常使用和返回。

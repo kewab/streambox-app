@@ -1,7 +1,7 @@
 # 更新日志
 
 本文件记录 StreamBox 各版本的主要变更。版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)，
-完整发布产物见 [Releases](https://github.com/huangj17/StreamBox-APP/releases)。
+完整发布产物见 [Releases](https://github.com/kewab/streambox-app/releases)。
 
 ## [v1.0.2] — 2026-12-21
 
@@ -385,19 +385,19 @@
 - 技术栈：Flutter + Riverpod + media_kit / Kotlin + Ktor + Gradle
 - 许可：MIT，仅供技术研究学习，使用者自行确保片源合法合规
 
-[v1.0.2]: https://github.com/huangj17/StreamBox-APP/releases/tag/v1.0.2
-[v1.0.1]: https://github.com/huangj17/StreamBox-APP/releases/tag/v1.0.1
-[v1.0.0]: https://github.com/huangj17/StreamBox-APP/releases/tag/v1.0.0
-[v0.9.1]: https://github.com/huangj17/StreamBox-APP/releases/tag/v0.9.1
-[v0.9.0]: https://github.com/huangj17/StreamBox-APP/releases/tag/v0.9.0
-[v0.8.0]: https://github.com/huangj17/StreamBox-APP/releases/tag/v0.8.0
-[v0.7.1]: https://github.com/huangj17/StreamBox-APP/releases/tag/v0.7.1
-[v0.7.0]: https://github.com/huangj17/StreamBox-APP/releases/tag/v0.7.0
-[v0.6.0]: https://github.com/huangj17/StreamBox-APP/releases/tag/v0.6.0
-[v0.5.0]: https://github.com/huangj17/StreamBox-APP/releases/tag/v0.5.0
-[v0.4.0]: https://github.com/huangj17/StreamBox-APP/releases/tag/v0.4.0
-[v0.3.0]: https://github.com/huangj17/StreamBox-APP/releases/tag/v0.3.0
-[v0.2.0]: https://github.com/huangj17/StreamBox-APP/releases/tag/v0.2.0
-[v0.1.2]: https://github.com/huangj17/StreamBox-APP/releases/tag/v0.1.2
-[v0.1.1]: https://github.com/huangj17/StreamBox-APP/releases/tag/v0.1.1
-[v0.1.0]: https://github.com/huangj17/StreamBox-APP/releases/tag/v0.1.0
+[v1.0.2]: https://github.com/kewab/streambox-app/releases/tag/v1.0.2
+[v1.0.1]: https://github.com/kewab/streambox-app/releases/tag/v1.0.1
+[v1.0.0]: https://github.com/kewab/streambox-app/releases/tag/v1.0.0
+[v0.9.1]: https://github.com/kewab/streambox-app/releases/tag/v0.9.1
+[v0.9.0]: https://github.com/kewab/streambox-app/releases/tag/v0.9.0
+[v0.8.0]: https://github.com/kewab/streambox-app/releases/tag/v0.8.0
+[v0.7.1]: https://github.com/kewab/streambox-app/releases/tag/v0.7.1
+[v0.7.0]: https://github.com/kewab/streambox-app/releases/tag/v0.7.0
+[v0.6.0]: https://github.com/kewab/streambox-app/releases/tag/v0.6.0
+[v0.5.0]: https://github.com/kewab/streambox-app/releases/tag/v0.5.0
+[v0.4.0]: https://github.com/kewab/streambox-app/releases/tag/v0.4.0
+[v0.3.0]: https://github.com/kewab/streambox-app/releases/tag/v0.3.0
+[v0.2.0]: https://github.com/kewab/streambox-app/releases/tag/v0.2.0
+[v0.1.2]: https://github.com/kewab/streambox-app/releases/tag/v0.1.2
+[v0.1.1]: https://github.com/kewab/streambox-app/releases/tag/v0.1.1
+[v0.1.0]: https://github.com/kewab/streambox-app/releases/tag/v0.1.0

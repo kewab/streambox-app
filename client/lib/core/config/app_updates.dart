@@ -4,7 +4,7 @@ class AppUpdates {
   static const manifestUrl = String.fromEnvironment(
     'STREAMBOX_UPDATE_URL',
     defaultValue:
-        'https://github.com/huangj17/StreamBox-APP/releases/latest/download/update.json',
+        'https://github.com/kewab/streambox-app/releases/latest/download/update.json',
   );
   static const maxApkBytes = 512 * 1024 * 1024;
 
