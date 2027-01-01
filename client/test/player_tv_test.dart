@@ -714,6 +714,24 @@ void main() {
     expect(find.text('详情页'), findsOneWidget);
   });
 
+  testWidgets('同一次返回同时触发按键和系统返回时只收起操作栏，再按才退出', (tester) async {
+    await pumpPlayer(tester, count: 1, groups: 1);
+    expect(focus(), 'playerProgress');
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+    await tester.binding.handlePopRoute();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(focus(), 'playerRoot');
+    expect(find.byType(PlayerScreen), findsOneWidget);
+    expect(find.text('详情页'), findsNothing);
+
+    await key(tester, LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(find.byType(PlayerScreen), findsNothing);
+    expect(find.text('详情页'), findsOneWidget);
+  });
+
   testWidgets('前 85 秒出现跳过片头，接过焦点，OK 跳到 1:30', (tester) async {
     await pumpPlayer(tester, at: const Duration(seconds: 20));
     expect(find.text('跳过片头').hitTestable(), findsOneWidget);

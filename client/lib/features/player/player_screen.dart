@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -223,6 +224,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   Timer? _commitTimer;
 
   bool _allowExit = false;
+  DateTime? _lastBackAt;
 
   // 片头 / 片尾
   bool _started = false; // 本次打开已经确认出画面
@@ -1758,6 +1760,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
 
   /// 返回键：取消预览 → 取消自动下一集 → 收起控件 → 退出
   void _handleBack() {
+    // 部分电视遥控器一次返回会同时派发返回按键事件和系统 popRoute，
+    // 间隔极近的两路回调属于同一次按键，去重避免刚收起控件就紧接着退出。
+    // 用 package:clock 让测试的虚拟时钟同步推进，不影响正常连续按返回。
+    final now = clock.now();
+    if (_lastBackAt != null &&
+        now.difference(_lastBackAt!) < const Duration(milliseconds: 300)) {
+      return;
+    }
+    _lastBackAt = now;
     if (_seekPreview != null) {
       _cancelSeek();
     } else if (_nextOn) {
