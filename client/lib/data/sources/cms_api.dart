@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:dio/dio.dart';
 import '../../core/network/bounded_response.dart';
 import '../../core/network/url_policy.dart';
@@ -17,6 +18,53 @@ class PlayResult {
   const PlayResult({required this.url, this.headers = const {}});
 }
 
+int _toInt(Object? value) => switch (value) {
+  final num n => n.toInt(),
+  final String s => int.tryParse(s) ?? 0,
+  _ => 0,
+};
+
+/// 分类列表没有 `type_pid` 时，把已知父分类名映射到实际存在的叶子分类 ID。
+/// 有显式 `type_pid` 的标准 CMS 已由上层按叶子分类展示，返回空映射。
+Map<String, List<String>> flatParentChildIds(List<Category> categories) {
+  if (categories.any((c) => c.typePid > 0)) return const {};
+  const groups = {
+    '连续剧': ['国产剧', '港澳剧', '日剧', '欧美剧', '台湾剧', '泰剧', '韩剧'],
+    '电视剧': ['国产剧', '港澳剧', '日剧', '欧美剧', '台湾剧', '泰剧', '韩剧'],
+    '电影': ['动作片', '喜剧片', '爱情片', '科幻片', '恐怖片', '剧情片', '战争片', '动漫电影'],
+    '综艺': ['大陆综艺', '日韩综艺', '港台综艺', '欧美综艺'],
+    '动漫': ['中国动漫', '日本动漫', '欧美动漫'],
+    '短剧': [
+      '古装仙侠',
+      '现代都市',
+      '穿越年代',
+      '言情总裁',
+      '重生民国',
+      '反转爽剧',
+      '脑洞悬疑',
+      '擦边短剧',
+      'AI漫剧',
+    ],
+    '体育赛事': ['足球', '篮球', '台球', '其他赛事'],
+  };
+  final idByName = <String, String>{};
+  for (final c in categories) {
+    idByName.putIfAbsent(c.name, () => c.id);
+  }
+  final result = <String, List<String>>{};
+  for (final entry in groups.entries) {
+    for (final c in categories) {
+      if (c.name != entry.key) continue;
+      final childIds = [
+        for (final name in entry.value)
+          if (idByName[name] case final id? when id != c.id) id,
+      ];
+      if (childIds.length >= 2) result.putIfAbsent(c.id, () => childIds);
+    }
+  }
+  return result;
+}
+
 /// Unified data facade: portable CMS HTTP, built-in Dart spiders or
 /// Android-local Spider calls.
 class CmsApi {
@@ -25,6 +73,8 @@ class CmsApi {
 
   final AndroidSpiderClient _spider;
   final BuiltinSpiderClient _builtin;
+
+  final Map<String, Map<String, List<String>>> _flatParentsByApi = {};
 
   CmsApi(this._dio, {AndroidSpiderClient? spider, BuiltinSpiderClient? builtin})
     : _spider = spider ?? AndroidSpiderClient(),
@@ -114,7 +164,7 @@ class CmsApi {
       cancelToken: cancelToken,
     );
     final list = data['class'] is List ? data['class'] as List : const [];
-    return list
+    final categories = list
         .whereType<Map>()
         .map(
           (e) => Category.fromJson(
@@ -123,6 +173,8 @@ class CmsApi {
           ),
         )
         .toList();
+    _flatParentsByApi[site.api] = flatParentChildIds(categories);
+    return categories;
   }
 
   /// 获取分类内容列表
@@ -133,15 +185,79 @@ class CmsApi {
     int page = 1,
     String? year,
   }) async {
+    final children = site.isJar || categoryId.isEmpty
+        ? const <String>[]
+        : (_flatParentsByApi[site.api]?[categoryId] ?? const <String>[]);
+    if (children.length >= 2 && !children.contains(categoryId)) {
+      return _fetchMergedVideoList(site, children, page, year);
+    }
+    final data = await _fetchCmsVideoPage(site, categoryId, page, year);
+    return VideoListResult.fromJson(data, siteKey: site.key);
+  }
+
+  Future<Map<String, dynamic>> _fetchCmsVideoPage(
+    Site site,
+    String categoryId,
+    int page,
+    String? year,
+  ) {
     final params = <String, dynamic>{
       'ac': 'detail',
       't': categoryId,
       'pg': page,
     };
     if (year != null && year.isNotEmpty) params['year'] = year;
+    return _getJson(site, queryParameters: params);
+  }
 
-    final data = await _getJson(site, queryParameters: params);
-    return VideoListResult.fromJson(data, siteKey: site.key);
+  // 部分站点的分类接口省略 type_pid，影片只挂在叶子分类下，父分类直接查询恒为空；
+  // 而其接口 t 参数只接受单个整数，需并发取子分类对应页后合并。
+  Future<VideoListResult> _fetchMergedVideoList(
+    Site site,
+    List<String> childIds,
+    int page,
+    String? year,
+  ) async {
+    Object? firstError;
+    StackTrace? firstStack;
+    final pages = await Future.wait(
+      childIds.map((id) async {
+        try {
+          return await _fetchCmsVideoPage(site, id, page, year);
+        } catch (e, st) {
+          firstError ??= e;
+          firstStack ??= st;
+          return null;
+        }
+      }),
+    );
+    final ok = pages.whereType<Map<String, dynamic>>().toList();
+    if (ok.isEmpty && firstError != null) {
+      Error.throwWithStackTrace(firstError!, firstStack!);
+    }
+    final byId = <String, Map<String, dynamic>>{};
+    var total = 0;
+    var pageCount = 0;
+    for (final json in ok) {
+      total += _toInt(json['total']);
+      pageCount = math.max(pageCount, _toInt(json['pagecount']));
+      for (final row in (json['list'] as List? ?? const []).whereType<Map>()) {
+        final item = Map<String, dynamic>.from(row);
+        final key = item['vod_id']?.toString() ?? '';
+        byId.putIfAbsent(key.isEmpty ? item.hashCode.toString() : key, () => item);
+      }
+    }
+    final merged = byId.values.toList()
+      ..sort((a, b) {
+        final ta = (a['vod_time'] ?? a['vod_time_add'] ?? '').toString();
+        final tb = (b['vod_time'] ?? b['vod_time_add'] ?? '').toString();
+        return tb.compareTo(ta);
+      });
+    return VideoListResult.fromJson({
+      'list': merged,
+      'total': total,
+      'pagecount': pageCount,
+    }, siteKey: site.key);
   }
 
   /// 获取视频详情

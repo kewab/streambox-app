@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -69,6 +70,106 @@ void main() {
     expect(page.items.single.title, '2026');
     expect(page.items.single.year, '2026');
   });
+
+  test('flat categories without type_pid expand empty parents into child pages', () async {
+    const site = Site(
+      key: 'hn',
+      name: '红牛',
+      type: 3,
+      api: 'https://hongniu.example/api.php/provide/vod/',
+    );
+    final requestedT = <String>[];
+    final dio = Dio()
+      ..httpClientAdapter = _FlatCmsAdapter((t) {
+        if (t == null) {
+          return {
+            'class': [
+              {'type_id': 2, 'type_name': '连续剧'},
+              {'type_id': 12, 'type_name': '国产剧'},
+              {'type_id': 13, 'type_name': '港澳剧'},
+              {'type_id': 14, 'type_name': '日剧'},
+              {'type_id': 15, 'type_name': '欧美剧'},
+            ],
+          };
+        }
+        requestedT.add(t);
+        if (t == '2') {
+          return {'total': 0, 'pagecount': 0, 'list': const []};
+        }
+        if (t == '14') throw StateError('child temporarily down');
+        if (t == '15') {
+          return {
+            'total': 100,
+            'pagecount': 5,
+            'list': [
+              {'vod_id': '9', 'vod_name': '欧美剧独片', 'vod_time': '2027-01-01 09:00:00'},
+            ],
+          };
+        }
+        return {
+          'total': t == '12' ? 30 : 10,
+          'pagecount': t == '12' ? 2 : 1,
+          'list': t == '12'
+              ? [
+                  {'vod_id': '1', 'vod_name': '国产A', 'vod_time': '2027-01-01 12:00:00'},
+                  {'vod_id': '3', 'vod_name': '国产B', 'vod_time': '2027-01-01 10:00:00'},
+                ]
+              : [
+                  {'vod_id': '2', 'vod_name': '港澳A', 'vod_time': '2027-01-01 13:00:00'},
+                  {'vod_id': '1', 'vod_name': '重复国产A', 'vod_time': '2027-01-01 12:00:00'},
+                ],
+        };
+      });
+    final api = CmsApi(dio);
+
+    await api.fetchCategories(site);
+    requestedT.clear();
+    final merged = await api.fetchVideoList(site: site, categoryId: '2');
+    expect(requestedT.toSet(), {'12', '13', '14', '15'});
+    expect(merged.total, 140);
+    expect(merged.pageCount, 5);
+    expect(merged.items.map((v) => v.id), ['2', '1', '3', '9']);
+
+    requestedT.clear();
+    final leaf = await api.fetchVideoList(site: site, categoryId: '15');
+    expect(requestedT, ['15']);
+    expect(leaf.items.single.id, '9');
+  });
+
+  test('flatParentChildIds leaves standard hierarchical CMS untouched', () {
+    final categories = [
+      Category(id: '1', name: '电影', type: CategoryType.dynamic, typePid: 0),
+      Category(id: '5', name: '动作片', type: CategoryType.dynamic, typePid: 1),
+      Category(id: '6', name: '喜剧片', type: CategoryType.dynamic, typePid: 1),
+    ];
+    expect(flatParentChildIds(categories), isEmpty);
+  });
+}
+
+class _FlatCmsAdapter implements HttpClientAdapter {
+  final Map<String, dynamic>? Function(String? t) onQuery;
+
+  _FlatCmsAdapter(this.onQuery);
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final t = options.uri.queryParameters['t'];
+    final payload = onQuery(t);
+    return ResponseBody.fromString(
+      jsonEncode(payload ?? {'list': const []}),
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['application/json'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 class _CmsXmlAdapter implements HttpClientAdapter {
