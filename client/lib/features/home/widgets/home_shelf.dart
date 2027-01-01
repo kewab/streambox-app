@@ -26,11 +26,12 @@ class HomeEntry {
   String get debugLabel => 'home-card-${video.id}_${video.siteKey}';
 }
 
-/// 内容行的尺寸（原型 `.shelf`：标题 27/700，标题下 20，行底 46）
+/// 内容行的尺寸（标题 27/700；标题下留 36 容纳选中放大 1.1 + 上移 6 + 描边外圈，
+/// 行底 32 让总高基本不变，下一行标题仍能露出且不被选中卡片底部盖住）
 abstract final class HomeShelfMetrics {
   static const titleHeight = 36.0;
-  static const titleGap = 20.0;
-  static const bottom = 46.0;
+  static const titleGap = 36.0;
+  static const bottom = 32.0;
   static const compactBottom = 36.0;
 
   /// 原型里第一排的海报 212×318，其余排 190×285（下一排的标题能露出来）
