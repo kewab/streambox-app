@@ -1608,7 +1608,9 @@ void main() {
         ),
       );
       // 已经交给 rqbit 的要停下
-      await pumpEventQueue();
+      for (var i = 0; i < 200 && rq.named('pause').isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
       expect(rq.named('pause'), hasLength(1));
 
       rq
@@ -1660,7 +1662,9 @@ void main() {
           ),
         ),
       );
-      await pumpEventQueue();
+      for (var i = 0; i < 200 && rq.named('pause').isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
       expect(rq.named('pause'), hasLength(1));
       expect(service.active, isEmpty);
     });
