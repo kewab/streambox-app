@@ -122,7 +122,7 @@ enum _OtherSite { idle, searching, found, none }
 ///   才真正跳转；上下离开时间轴取消预览；OK 播放 / 暂停。
 /// - 「跳过片头」「下一集」卡片出现时接过焦点；焦点在时间轴或卡片上（或控件
 ///   隐藏）时 OK 执行卡片。
-/// - 返回：关闭抽屉 → 取消预览 → 取消自动下一集 → 收起控件 → 退出（保存进度）。
+/// - 返回：关闭抽屉 → 取消预览 → 隐藏跳过片头 → 取消自动下一集 → 收起控件 → 退出（保存进度）。
 /// - 播放键、上一集 / 下一集键（键盘 `[` `]`）、菜单键（播放设置）随时可用。
 class PlayerScreen extends ConsumerStatefulWidget {
   final String videoId;
@@ -1758,7 +1758,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     });
   }
 
-  /// 返回键：取消预览 → 取消自动下一集 → 收起控件 → 退出
+  /// 返回键：取消预览 → 隐藏跳过片头 → 取消自动下一集 → 收起控件 → 退出
   void _handleBack() {
     // 部分电视遥控器一次返回会同时派发返回按键事件和系统 popRoute，
     // 间隔极近的两路回调属于同一次按键，去重避免刚收起控件就紧接着退出。
@@ -1771,6 +1771,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     _lastBackAt = now;
     if (_seekPreview != null) {
       _cancelSeek();
+    } else if (_skipOn) {
+      setState(() => _skipDone = true);
+      _updateCues();
     } else if (_nextOn) {
       _cancelAutoNext();
     } else if (_error != null || _ended) {

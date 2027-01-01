@@ -743,6 +743,28 @@ void main() {
     expect(engine.toggleCount, 0);
   });
 
+  testWidgets('出现跳过片头时返回先隐藏卡片（不跳过），再按才退出播放页', (tester) async {
+    await pumpPlayer(tester, at: const Duration(seconds: 20));
+    await tester.pump(const Duration(seconds: 6));
+    await settle(tester);
+    expect(find.text('跳过片头').hitTestable(), findsOneWidget);
+
+    // 电视遥控器一次返回同时发按键事件和 popRoute，只算一步
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+    await tester.binding.handlePopRoute();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(find.text('跳过片头').hitTestable(), findsNothing);
+    expect(engine.seeks, isEmpty, reason: '返回只隐藏提示，不触发跳过片头');
+    expect(find.byType(PlayerScreen), findsOneWidget);
+    expect(find.text('详情页'), findsNothing);
+
+    await key(tester, LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(find.byType(PlayerScreen), findsNothing);
+    expect(find.text('详情页'), findsOneWidget);
+  });
+
   testWidgets('控件收起后跳过片头仍在，OK 直接跳过；下键回到时间轴', (tester) async {
     await pumpPlayer(tester, at: const Duration(seconds: 20));
     expect(focus(), 'playerSkip');
