@@ -21,3 +21,6 @@ docs/
 
 # Zipped copies of the v2 design files (duplicates of the folder contents).
 design/streambox-v2/*.zip
+
+# Local TCL build outputs
+/dist/

@@ -53,6 +53,27 @@ void main() {
     );
   });
 
+  test('LAN mirror allows same-host HTTP while default mirror stays HTTPS', () {
+    const lanManifest = 'http://192.168.0.106:18082/update.json';
+    final apk = AppUpdates.validateUrl(
+      'http://192.168.0.106:18082/a.apk',
+      manifest: lanManifest,
+    );
+    expect(apk.host, '192.168.0.106');
+    expect(AppUpdates.validateUrl('https://other.example/a.apk', manifest: lanManifest).scheme, 'https');
+    for (final bad in [
+      'http://192.168.0.107/a.apk',
+      'http://user:password@192.168.0.106/a.apk',
+      'ftp://192.168.0.106/a.apk',
+    ]) {
+      expect(() => AppUpdates.validateUrl(bad, manifest: lanManifest), throwsFormatException);
+    }
+    expect(
+      () => AppUpdates.validateUrl('http://192.168.0.106/a.apk'),
+      throwsFormatException,
+    );
+  });
+
   group('update controller', () {
     late FakeAppUpdateRepository repository;
     late AppUpdateController controller;

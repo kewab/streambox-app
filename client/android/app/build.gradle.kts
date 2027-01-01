@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.jvm.tasks.Jar
 
@@ -6,6 +7,11 @@ plugins {
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
 }
 
 android {
@@ -29,8 +35,8 @@ android {
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        versionCode = flutter.versionCode
-        versionName = flutter.versionName
+        versionCode = localProperties.getProperty("tclVersionCode")?.toIntOrNull() ?: flutter.versionCode
+        versionName = localProperties.getProperty("tclVersionName") ?: flutter.versionName
         testInstrumentationRunner = "com.streambox.streambox.spider.HostInstrumentation"
         // 仅打包 ARM 架构：x86_64 只用于 Android 模拟器，且模拟器无法软件渲染播放视频。
         // Flutter 引擎的 ABI 由 --target-platform 控制（默认 release 全 ABI），

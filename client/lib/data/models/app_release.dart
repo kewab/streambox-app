@@ -52,7 +52,7 @@ class AppRelease {
       throw const FormatException('不支持的更新信息格式');
     }
     final url = string('downloadUrl');
-    AppUpdates.requireHttps(url);
+    AppUpdates.validateUrl(url);
     final notes = json['releaseNotes'] ?? '';
     if (notes is! String || notes.length > 16000) {
       throw const FormatException('更新说明无效');

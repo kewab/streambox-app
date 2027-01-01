@@ -73,7 +73,7 @@ class AndroidAppUpdateRepository implements AppUpdateRepository {
 
   @override
   Future<UpdateCheckResult> check(CancelToken token) async {
-    AppUpdates.requireHttps(manifestUrl);
+    AppUpdates.validateUrl(manifestUrl);
     final info = await _channel.invokeMapMethod<String, dynamic>('deviceInfo');
     if (info == null) throw const FormatException('无法读取当前应用版本');
     _cacheDirectory = info['cacheDirectory'] as String;
@@ -111,7 +111,7 @@ class AndroidAppUpdateRepository implements AppUpdateRepository {
     RandomAccessFile? output;
     var completed = false;
     try {
-      var uri = AppUpdates.requireHttps(release.downloadUrl);
+      var uri = AppUpdates.validateUrl(release.downloadUrl);
       Response<ResponseBody> response;
       for (var redirects = 0; ; redirects++) {
         response = await _dio.get<ResponseBody>(
@@ -131,7 +131,7 @@ class AndroidAppUpdateRepository implements AppUpdateRepository {
         if (redirects >= 5 || location == null) {
           throw const FormatException('安装包下载地址重定向无效');
         }
-        uri = AppUpdates.requireHttps(uri.resolve(location).toString());
+        uri = AppUpdates.validateUrl(uri.resolve(location).toString());
       }
       final body = response.data;
       if (body == null) throw const FormatException('安装包为空');
@@ -318,7 +318,7 @@ Future<AppRelease> fetchAppRelease(
     maxBytes: 64 * 1024,
     receiveTimeout: const Duration(seconds: 15),
     cancelToken: token,
-    redirectValidator: (uri) => AppUpdates.requireHttps(uri.toString()),
+    redirectValidator: (uri) => AppUpdates.validateUrl(uri.toString()),
   );
   final decoded = jsonDecode(text);
   if (decoded is! Map<String, dynamic>) {
