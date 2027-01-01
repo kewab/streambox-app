@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import '../../core/config/official_sources.dart';
 import 'package:dio/dio.dart';
 import '../../core/network/bounded_response.dart';
@@ -55,8 +56,12 @@ class SourceParser {
     String url, {
     RedirectUriValidator? redirectValidator,
   }) async {
-    final json = await _fetchJson(url, redirectValidator: redirectValidator);
-    return SourceConfig.fromJson(json, configUrl: url);
+    final validated = UrlPolicy.requireTvboxConfigUrl(url).toString();
+    final json = await _fetchJson(
+      validated,
+      redirectValidator: redirectValidator,
+    );
+    return SourceConfig.fromJson(json, configUrl: validated);
   }
 
   /// 下载一次配置文档，同时判断它是单仓还是多仓。
@@ -65,17 +70,18 @@ class SourceParser {
     RedirectUriValidator? redirectValidator,
     CancelToken? cancelToken,
   }) async {
+    final validated = UrlPolicy.requireTvboxConfigUrl(url).toString();
     final json = await _fetchJson(
-      url,
+      validated,
       redirectValidator: redirectValidator,
       cancelToken: cancelToken,
     );
-    final warehouses = _tryParseWarehouses(json, url);
+    final warehouses = _tryParseWarehouses(json, validated);
     if (warehouses != null && warehouses.isNotEmpty) {
       return ParsedSourceDocument(warehouses: warehouses);
     }
     return ParsedSourceDocument(
-      config: SourceConfig.fromJson(json, configUrl: url),
+      config: SourceConfig.fromJson(json, configUrl: validated),
     );
   }
 
@@ -85,8 +91,12 @@ class SourceParser {
     String url, {
     RedirectUriValidator? redirectValidator,
   }) async {
-    final json = await _fetchJson(url, redirectValidator: redirectValidator);
-    return _tryParseWarehouses(json, url);
+    final validated = UrlPolicy.requireTvboxConfigUrl(url).toString();
+    final json = await _fetchJson(
+      validated,
+      redirectValidator: redirectValidator,
+    );
+    return _tryParseWarehouses(json, validated);
   }
 
   /// 统一 OuonnkiTV 数组/单对象与 TVBox 配置，仍由同一套 CMS 播放。
@@ -95,16 +105,20 @@ class SourceParser {
     RedirectUriValidator? redirectValidator,
     CancelToken? cancelToken,
   }) async {
-    final validated = UrlPolicy.requireConfigUrl(url);
-    final jsonStr = await getBoundedText(
+    final validated = UrlPolicy.requireTvboxConfigUrl(url);
+    final response = await getBoundedBytesResponse(
       _dio,
       validated.toString(),
       receiveTimeout: const Duration(seconds: 15),
-      redirectValidator: redirectValidator,
+      redirectValidator:
+          redirectValidator ??
+          (next) {
+            UrlPolicy.requireTvboxConfigUrl(next.toString());
+          },
       maxBytes: _maxConfigBytes,
       cancelToken: cancelToken,
     );
-    final decoded = decodeSourceJson(jsonStr);
+    final decoded = decodeTvboxConfigBytes(response.bytes);
     if (decoded is List ||
         (decoded is Map<String, dynamic> &&
             decoded.containsKey('url') &&
@@ -196,6 +210,59 @@ class SourceParser {
   static SourceConfig wrapCmsUrl(String url) {
     final api = UrlPolicy.requireCmsApiUrl(url).toString();
     return SourceConfig(sites: [Site.fromUrl(api)]);
+  }
+}
+
+final _imageConfigMarker = RegExp(r'[A-Za-z0-9]{8}\*\*');
+
+/// 支持普通 JSON、纯 Base64 文本以及 JPEG 尾部藏 `[8位字符]**` + Base64 的配置。
+Object? decodeTvboxConfigBytes(Uint8List bytes) {
+  String? text;
+  try {
+    text = utf8.decode(bytes, allowMalformed: false);
+    final direct = _tryDecodeConfigJson(text);
+    if (direct != null) return direct;
+  } on FormatException {
+    text = null;
+  }
+
+  final latin1Text = String.fromCharCodes(bytes);
+  for (final match in _imageConfigMarker.allMatches(latin1Text)) {
+    final decoded = _decodeBase64Config(latin1Text.substring(match.end));
+    if (decoded != null) return decoded;
+  }
+
+  final compact = (text ?? latin1Text).replaceAll(RegExp(r'\s+'), '');
+  final rawB64 = _decodeBase64Config(compact);
+  if (rawB64 != null) return rawB64;
+
+  throw const FormatException('配置内容无效，支持 TVBox JSON 或图片藏配置');
+}
+
+Object? _decodeBase64Config(String raw) {
+  final clean = raw
+      .replaceAll(RegExp(r'\s+'), '')
+      .replaceAll('-', '+')
+      .replaceAll('_', '/');
+  if (clean.isEmpty || clean.length % 4 == 1) return null;
+  final mod = clean.length % 4;
+  final padded = mod == 0 ? clean : '$clean${'=' * (4 - mod)}';
+  try {
+    final bytes = base64.decode(padded);
+    return _tryDecodeConfigJson(utf8.decode(bytes, allowMalformed: false));
+  } on FormatException {
+    return null;
+  }
+}
+
+Object? _tryDecodeConfigJson(String source) {
+  final cleaned = source.replaceFirst('\ufeff', '').trimLeft();
+  if (cleaned.isEmpty) return null;
+  try {
+    final decoded = decodeSourceJson(cleaned);
+    return decoded is Map || decoded is List ? decoded : null;
+  } on FormatException {
+    return null;
   }
 }
 

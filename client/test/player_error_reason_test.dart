@@ -22,6 +22,9 @@ void main() {
       '播放地址解析失败: TimeoutException after 0:00:15': '解析播放地址超时了',
       '播放地址解析失败: FormatException: 不支持的地址': '给出的播放地址这台设备打不开',
       '播放地址解析失败: 插件返回空': '没能解析出可用的播放地址',
+      'Source error': '播放器拉取地址失败，可换线路重试',
+      'Source error: HttpDataSourceException':
+          '播放器拉取地址失败，可换线路重试',
       '': '没有返回可以播放的视频',
     };
     for (final MapEntry(key: raw, value: reason) in cases.entries) {

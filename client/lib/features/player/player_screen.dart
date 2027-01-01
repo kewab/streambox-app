@@ -902,7 +902,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     unawaited(_danmaku.load(_danmakuQuery));
     _publishProgressState();
     _setBuffering(true, restartIndicators: true);
-    _armStuckTimer();
+    _disarmStuckTimer();
     try {
       if (!canPlayEpisode(_site, episode)) {
         throw const FormatException('当前剧集没有可播放的地址');
@@ -929,6 +929,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         headers = result.headers;
       }
       url = UrlPolicy.requirePlaybackUrl(url).toString();
+      // 首帧计时从真正交给播放器拉流开始，不把前面的 JAR 解析/嗅探算进去。
+      _armStuckTimer();
       _engineHasCurrentMedia = true;
       await _engine.open(url, headers: headers);
       if (!mounted || requestId != _playRequestId) return;

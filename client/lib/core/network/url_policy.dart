@@ -57,6 +57,13 @@ class UrlPolicy {
     throw const FormatException('配置源必须使用 HTTPS；仅本机地址允许 HTTP');
   }
 
+  /// TVBox 订阅允许 HTTP（部分节点 TLS 与电视不兼容），只限制网络协议本身。
+  static Uri requireTvboxConfigUrl(String raw) {
+    final uri = _parse(raw);
+    if (uri.scheme == 'http' || uri.scheme == 'https') return uri;
+    throw const FormatException('配置源只允许 HTTP 或 HTTPS 地址');
+  }
+
   static Uri requireCmsApiUrl(String raw, {bool allowLoopback = false}) {
     final uri = _parse(raw);
     if (isRetiredBridgeUrl(raw)) {
@@ -249,8 +256,102 @@ class UrlPolicy {
     if (uri.userInfo.isNotEmpty || uri.fragment.isNotEmpty) {
       throw const FormatException('URL 不允许包含账号密码或 fragment');
     }
-    return uri;
+    return _normalizeHost(uri);
   }
+
+  /// Dart 的 Uri 会把中文域名转成 %XX 形式，HttpClient 无法按主机名解析，需转 IDNA punycode。
+  static Uri _normalizeHost(Uri uri) {
+    var host = uri.host;
+    if (host.isEmpty || host.contains(':')) return uri;
+    if (host.contains('%')) {
+      try {
+        host = Uri.decodeComponent(host);
+      } on FormatException {
+        return uri;
+      }
+    }
+    final ascii = _domainToAscii(host);
+    if (ascii == null || ascii.isEmpty || ascii == uri.host) return uri;
+    return uri.replace(host: ascii);
+  }
+
+  static String? _domainToAscii(String domain) {
+    final lower = domain.toLowerCase();
+    if (lower.codeUnits.every((c) => c < 0x80)) return lower;
+    final labels = lower.split(RegExp(r'[.。．｡]'));
+    final out = <String>[];
+    for (final label in labels) {
+      if (label.isEmpty) return null;
+      if (label.codeUnits.every((c) => c < 0x80)) {
+        out.add(label);
+      } else {
+        final encoded = _punycodeEncode(label);
+        if (encoded == null || encoded.isEmpty) return null;
+        out.add('xn--$encoded');
+      }
+    }
+    return out.join('.');
+  }
+
+  static String? _punycodeEncode(String input) {
+    final cps = input.runes.toList();
+    final out = StringBuffer();
+    var basic = 0;
+    for (final c in cps) {
+      if (c < 0x80) {
+        out.writeCharCode(c);
+        basic++;
+      }
+    }
+    var h = basic;
+    if (basic > 0) out.write('-');
+    var n = 128;
+    var delta = 0;
+    var bias = 72;
+    while (h < cps.length) {
+      var m = 0x7fffffff;
+      for (final c in cps) {
+        if (c >= n && c < m) m = c;
+      }
+      if (m == 0x7fffffff) return null;
+      delta += (m - n) * (h + 1);
+      n = m;
+      for (final c in cps) {
+        if (c < n) delta++;
+        if (c == n) {
+          var q = delta;
+          var k = 36;
+          while (true) {
+            final t = k <= bias ? 1 : (k >= bias + 26 ? 26 : k - bias);
+            if (q < t) break;
+            out.writeCharCode(_punycodeDigit(t + (q - t) % (36 - t)));
+            q = (q - t) ~/ (36 - t);
+            k += 36;
+          }
+          out.writeCharCode(_punycodeDigit(q));
+          bias = _adaptPunycodeBias(delta, h + 1, h == basic);
+          delta = 0;
+          h++;
+        }
+      }
+      delta++;
+      n++;
+    }
+    return out.toString();
+  }
+
+  static int _adaptPunycodeBias(int delta0, int numPoints, bool first) {
+    var delta = first ? delta0 ~/ 700 : delta0 ~/ 2;
+    delta += delta ~/ numPoints;
+    var k = 0;
+    while (delta > 455) {
+      delta ~/= 35;
+      k += 36;
+    }
+    return k + 36 * delta ~/ (delta + 38);
+  }
+
+  static int _punycodeDigit(int d) => d < 26 ? 97 + d : 48 + (d - 26);
 
   static bool _isLoopbackHost(String host) {
     final normalized = host.toLowerCase();

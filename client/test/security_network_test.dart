@@ -23,6 +23,25 @@ void main() {
       );
     });
 
+    test('TVBox config URL converts IDN host and allows HTTP', () {
+      final uri = UrlPolicy.requireTvboxConfigUrl('http://www.饭太硬.net/tv');
+      expect(uri.scheme, 'http');
+      expect(uri.host, 'www.xn--sss604efuw.net');
+      expect(uri.toString(), 'http://www.xn--sss604efuw.net/tv');
+      expect(
+        UrlPolicy.requireTvboxConfigUrl('http://example.com:8080/tv').toString(),
+        'http://example.com:8080/tv',
+      );
+      expect(
+        () => UrlPolicy.requireTvboxConfigUrl('ftp://example.com/tv'),
+        throwsFormatException,
+      );
+      expect(
+        UrlPolicy.requireTvboxConfigUrl('https://www.饭太硬.net/tv').host,
+        'www.xn--sss604efuw.net',
+      );
+    });
+
     test('playback rejects local resources and non HTTP protocols', () {
       expect(
         () => UrlPolicy.requirePlaybackUrl('file:///etc/passwd'),

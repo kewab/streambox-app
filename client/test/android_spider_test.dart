@@ -160,7 +160,12 @@ void main() {
               'play' => {
                 'parse': 0,
                 'url': 'https://media.example/video.m3u8',
-                'header': {'Referer': 'https://site.example/'},
+                'header': {
+                  'Referer': 'https://site.example/',
+                  'Host': 'media.example',
+                  'Connection': 'keep-alive',
+                  'Accept-Encoding': 'gzip',
+                },
               },
               _ => throw StateError('unexpected method'),
             };
@@ -187,6 +192,9 @@ void main() {
       );
       expect(play.url, 'https://media.example/video.m3u8');
       expect(play.headers['Referer'], 'https://site.example/');
+      expect(play.headers.containsKey('Host'), isFalse);
+      expect(play.headers.containsKey('Connection'), isFalse);
+      expect(play.headers.containsKey('Accept-Encoding'), isFalse);
       expect(calls.map((c) => (c.arguments as Map)['method']), [
         'home',
         'category',
@@ -253,6 +261,35 @@ void main() {
       );
     },
   );
+
+  test('play merges site and plural response headers with case-insensitive ua', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(AndroidSpiderClient.channel, (call) async {
+          return {
+            'data': jsonEncode({
+              'parse': 0,
+              'url': 'https://media.example/video.m3u8',
+              'headers': {'ua': 'SpiderUA', 'cookie': 'abc'},
+            }),
+            'proxyOrigin':
+                'http://127.0.0.1:12345/spider/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/',
+          };
+        });
+    final site = Site.fromJson({
+      'key': 'one',
+      'name': 'One',
+      'type': 3,
+      'api': 'csp_App',
+      'header': {'User-Agent': 'SiteUA', 'Referer': 'https://site.example/'},
+    }, configUrl: configUrl);
+    final api = CmsApi(Dio()..httpClientAdapter = _Adapter(null));
+    final play = await api.resolvePlayUrl(site: site, flag: 'f', rawUrl: 'id');
+    expect(play.headers['User-Agent'], 'SpiderUA');
+    expect(play.headers.keys.where((k) => k.toLowerCase() == 'user-agent'), hasLength(1));
+    expect(play.headers['Referer'], 'https://site.example/');
+    expect(play.headers['Cookie'], 'abc');
+  });
 }
 
 class _Adapter implements HttpClientAdapter {

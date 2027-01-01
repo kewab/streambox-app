@@ -26,7 +26,7 @@ class SpiderService : Service() {
         val webViewDirectory = SpiderWebViewDirectory()
     }
 
-    private val workers = Executors.newFixedThreadPool(4)
+    private val workers = Executors.newFixedThreadPool(6)
     private val watchdog = Executors.newSingleThreadScheduledExecutor()
     private lateinit var runtime: SpiderRuntime
     private val inbox = Messenger(object : Handler(Looper.getMainLooper()) {
@@ -50,7 +50,6 @@ class SpiderService : Service() {
             val timeout = watchdog.schedule(deadline, 35, java.util.concurrent.TimeUnit.SECONDS)
             workers.execute {
                 val response = Bundle()
-                var restart = false
                 try {
                     val data = runtime.invoke(JSONObject(request))
                     require(data.toByteArray().size <= AndroidSpiderPlugin.MAX_RESPONSE_BYTES)
@@ -61,11 +60,10 @@ class SpiderService : Service() {
                     response.putString("proxyOrigin", runtime.proxyOrigin)
                 } catch (error: Throwable) {
                     val cause = generateSequence(error) { it.cause }.last()
-                    restart = cause is TimeoutException
                     response.putString("error", when (cause) {
                         is NoClassDefFoundError, is ClassNotFoundException -> "插件缺少所需宿主组件：${cause.message?.take(140)}"
                         is UnsatisfiedLinkError -> "插件原生库与当前 Android 设备不兼容"
-                        is TimeoutException -> "插件执行超时，宿主将重启，可重试或切换片源"
+                        is TimeoutException -> "插件执行超时，可重试或切换片源"
                         else -> cause.message?.take(200) ?: "插件执行失败，可重试或切换片源"
                     })
                 }
@@ -78,7 +76,6 @@ class SpiderService : Service() {
                 catch (_: RemoteException) {
                     response.getString("file")?.let { File(it).delete() }
                 }
-                if (restart) watchdog.schedule({ Process.killProcess(Process.myPid()) }, 250, java.util.concurrent.TimeUnit.MILLISECONDS)
             }
         }
     })

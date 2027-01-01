@@ -137,11 +137,13 @@ object PluginNetwork {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 8_000; connection.readTimeout = 15_000
             headers.forEach { (k, v) -> connection.setRequestProperty(k, v) }
+            if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                connection.setRequestProperty("User-Agent", "okhttp/3.15")
+            }
             val status = connection.responseCode
             if (status in 300..399) {
                 val next = requirePublic(uri.resolve(connection.getHeaderField("Location") ?: "").toString())
                 connection.disconnect()
-                check(uri.scheme != "https" || next.scheme == "https") { "插件资源不能降级到 HTTP" }
                 uri = next
             } else {
                 check(status in 200..299) { "插件资源请求失败：HTTP $status" }

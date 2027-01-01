@@ -196,19 +196,51 @@ class CmsApi {
       throw const FormatException('插件未返回有效播放地址');
     }
     final url = UrlPolicy.requirePlaybackUrl(rawResolvedUrl).toString();
-    final header = data['header'];
-    final rawHeaders = header is String && header.trim().isNotEmpty
-        ? jsonDecode(header)
-        : header;
-    final headers = rawHeaders is Map
-        ? rawHeaders.map(
-            (key, value) => MapEntry(key.toString(), value.toString()),
-          )
-        : const <String, String>{};
-    return PlayResult(
-      url: url,
-      headers: headers.isEmpty ? site.headers : headers,
-    );
+    final merged = <String, String>{};
+    for (final entry in site.headers.entries) {
+      _putHeader(merged, entry.key, entry.value);
+    }
+    final rawHeader = _headerMap(data['header']);
+    final rawHeaders = rawHeader.isNotEmpty ? rawHeader : _headerMap(data['headers']);
+    for (final entry in rawHeaders.entries) {
+      _putHeader(merged, entry.key, entry.value);
+    }
+    return PlayResult(url: url, headers: merged);
+  }
+
+  static Map<String, String> _headerMap(Object? raw) {
+    Object? value = raw;
+    if (value is String) {
+      if (value.trim().isEmpty) return const {};
+      try {
+        value = jsonDecode(value);
+      } on FormatException {
+        return const {};
+      }
+    }
+    if (value is! Map) return const {};
+    return value.map((k, v) => MapEntry(k.toString(), v.toString()));
+  }
+
+  static void _putHeader(Map<String, String> dst, String rawKey, String value) {
+    final trimmed = rawKey.trim();
+    if (trimmed.isEmpty) return;
+    final lower = trimmed.toLowerCase();
+    const skipped = {'host', 'connection', 'content-length', 'accept-encoding'};
+    if (skipped.contains(lower)) return;
+    final key = lower == 'ua' || lower == 'user-agent'
+        ? 'User-Agent'
+        : lower == 'referer'
+        ? 'Referer'
+        : lower == 'cookie'
+        ? 'Cookie'
+        : trimmed;
+    for (final existing in dst.keys.toList()) {
+      if (existing.toLowerCase() == key.toLowerCase() && existing != key) {
+        dst.remove(existing);
+      }
+    }
+    dst[key] = value;
   }
 
   /// 搜索

@@ -167,14 +167,14 @@ class _SourceManagePageState extends ConsumerState<SourceManagePage> {
     if (!mounted || url == null || url.isEmpty) return;
     try {
       if (SourceParser.isCmsApiUrl(url)) {
-        UrlPolicy.requireCmsApiUrl(url);
+        url = UrlPolicy.requireCmsApiUrl(url).toString();
       } else {
         if (UrlPolicy.isRetiredBridgeUrl(url)) {
           throw const FormatException(
             '旧 JAR Bridge 已停用，请在 Android 上导入原始 TVBox 配置',
           );
         }
-        UrlPolicy.requireConfigUrl(url);
+        url = UrlPolicy.requireTvboxConfigUrl(url).toString();
       }
       setState(() => _loading = true);
       await ref.read(sourceLibraryProvider.notifier).add(url);

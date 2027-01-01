@@ -22,6 +22,13 @@ class BoundedTextResponse {
   const BoundedTextResponse({required this.text, required this.uri});
 }
 
+class BoundedBytesResponse {
+  final Uint8List bytes;
+  final Uri uri;
+
+  const BoundedBytesResponse({required this.bytes, required this.uri});
+}
+
 /// Uses Dio's streaming response mode so chunked bodies are rejected before
 /// the whole payload is retained in memory.
 Future<String> getBoundedText(
@@ -58,6 +65,38 @@ Future<String> getBoundedText(
 /// 传入 [redirectValidator] 时关闭 Dio 的自动跳转，在发出下一跳请求前逐个
 /// 校验目标地址。这样调用方可以阻止不可信源通过 30x 访问本机或私网。
 Future<BoundedTextResponse> getBoundedTextResponse(
+  Dio dio,
+  String url, {
+  Map<String, dynamic>? queryParameters,
+  Map<String, dynamic>? headers,
+  Map<String, dynamic>? extra,
+  Duration? sendTimeout,
+  Duration? receiveTimeout,
+  CancelToken? cancelToken,
+  RedirectUriValidator? redirectValidator,
+  int maxRedirects = 5,
+  required int maxBytes,
+}) async {
+  final response = await getBoundedBytesResponse(
+    dio,
+    url,
+    queryParameters: queryParameters,
+    headers: headers,
+    extra: extra,
+    sendTimeout: sendTimeout,
+    receiveTimeout: receiveTimeout,
+    cancelToken: cancelToken,
+    redirectValidator: redirectValidator,
+    maxRedirects: maxRedirects,
+    maxBytes: maxBytes,
+  );
+  return BoundedTextResponse(
+    text: utf8.decode(response.bytes, allowMalformed: false),
+    uri: response.uri,
+  );
+}
+
+Future<BoundedBytesResponse> getBoundedBytesResponse(
   Dio dio,
   String url, {
   Map<String, dynamic>? queryParameters,
@@ -114,14 +153,14 @@ Future<BoundedTextResponse> getBoundedTextResponse(
       continue;
     }
 
-    return BoundedTextResponse(
-      text: await _readBoundedBody(response, maxBytes),
+    return BoundedBytesResponse(
+      bytes: await _readBoundedBytes(response, maxBytes),
       uri: response.requestOptions.uri,
     );
   }
 }
 
-Future<String> _readBoundedBody(
+Future<Uint8List> _readBoundedBytes(
   Response<ResponseBody> response,
   int maxBytes,
 ) async {
@@ -132,7 +171,7 @@ Future<String> _readBoundedBody(
     throw ResponseTooLargeException(maxBytes);
   }
   final body = response.data;
-  if (body == null) return '';
+  if (body == null) return Uint8List(0);
   final bytes = BytesBuilder(copy: false);
   var total = 0;
   await for (final chunk in body.stream) {
@@ -140,7 +179,7 @@ Future<String> _readBoundedBody(
     if (total > maxBytes) throw ResponseTooLargeException(maxBytes);
     bytes.add(Uint8List.fromList(chunk));
   }
-  return utf8.decode(bytes.takeBytes(), allowMalformed: false);
+  return bytes.takeBytes();
 }
 
 bool _isSuccessOrRedirect(int? status) =>

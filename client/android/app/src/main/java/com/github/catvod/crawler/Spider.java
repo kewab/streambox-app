@@ -30,7 +30,10 @@ public abstract class Spider {
     public String liveContent(String url) throws Exception { return ""; }
     public boolean manualVideoCheck() throws Exception { return false; }
     public boolean isVideoFormat(String url) throws Exception { return false; }
-    public Object[] proxy(Map<String, String> params) throws Exception { return null; }
+    public Object[] proxyLocal(Map<String, String> params) throws Exception { return null; }
+    public Object[] proxy(Map<String, String> params) throws Exception { return proxyLocal(params); }
+    public android.app.Activity getActivity() { return null; }
+    public String proxyUrl() { return com.github.catvod.Proxy.getUrl(true); }
     public String action(String action) throws Exception { return null; }
     public void destroy() {}
 }

@@ -7,10 +7,12 @@ import java.util.concurrent.*
 
 /** Loopback media transport only. Token and site scope are issued by the host. */
 class SpiderProxy(private val invoke: (String, Map<String, String>) -> Array<*>) : AutoCloseable {
-    private val server = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
+    private val server = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1")).also {
+        com.github.catvod.Proxy.set(it.localPort)
+    }
     private val token = UUID.randomUUID().toString().replace("-", "")
     val origin = "http://127.0.0.1:${server.localPort}/spider/$token/"
-    private val pool = ThreadPoolExecutor(4, 8, 30, TimeUnit.SECONDS, ArrayBlockingQueue(32))
+    private val pool = ThreadPoolExecutor(6, 16, 30, TimeUnit.SECONDS, ArrayBlockingQueue(64))
     private val accept = Thread({
         while (!server.isClosed) {
             try {

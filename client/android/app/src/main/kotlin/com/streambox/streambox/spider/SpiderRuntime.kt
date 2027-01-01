@@ -27,23 +27,32 @@ class SpiderRuntime(private val context: Context, private val artifacts: Artifac
         val method = request.getString("method")
         require(method in setOf("home", "category", "detail", "search", "play"))
         require(site.getString("api").matches(Regex("csp_[a-zA-Z0-9_.$]+"))) { "插件入口类无效" }
+        val startedAt = System.currentTimeMillis()
+        val budgetEnd = startedAt + 28_000L
         val fingerprint = ArtifactStore.digest("SHA-256", site.toString().toByteArray())
         val entry = entries.computeIfAbsent(fingerprint) { create(site, fingerprint) }
         val params = request.optJSONObject("params") ?: JSONObject()
-        val body = entry.call {
-            when (method) {
-                "home" -> entry.invoke("homeContent", params.optBoolean("filter", true))
-                "category" -> entry.invoke("categoryContent", params.getString("tid"), params.optString("page", "1"),
-                    params.optBoolean("filter", true), stringMap(params.optJSONObject("extend")))
-                "detail" -> entry.invoke("detailContent", params.getJSONArray("ids").let { a -> (0 until a.length()).map(a::getString) })
-                "search" -> entry.invoke("searchContent", params.getString("keyword"), params.optBoolean("quick", false))
-                else -> entry.invoke("playerContent", params.optString("flag"), params.getString("id"),
-                    site.optJSONObject("runtimeConfig")?.optJSONArray("flags")?.let { a -> (0 until a.length()).map(a::getString) } ?: emptyList<String>())
-            } as? String ?: error("插件没有返回 JSON")
+        val callTimeoutMs = (budgetEnd - System.currentTimeMillis()).coerceIn(5_000L, 25_000L)
+        val body = try {
+            entry.call(timeoutMs = callTimeoutMs) {
+                when (method) {
+                    "home" -> entry.invoke("homeContent", params.optBoolean("filter", true))
+                    "category" -> entry.invoke("categoryContent", params.getString("tid"), params.optString("page", "1"),
+                        params.optBoolean("filter", true), stringMap(params.optJSONObject("extend")))
+                    "detail" -> entry.invoke("detailContent", params.getJSONArray("ids").let { a -> (0 until a.length()).map(a::getString) })
+                    "search" -> entry.invoke("searchContent", params.getString("keyword"), params.optBoolean("quick", false))
+                    else -> entry.invoke("playerContent", params.optString("flag"), params.getString("id"),
+                        site.optJSONObject("runtimeConfig")?.optJSONArray("flags")?.let { a -> (0 until a.length()).map(a::getString) } ?: emptyList<String>())
+                } as? String ?: error("插件没有返回 JSON")
+            }
+        } catch (timeout: TimeoutException) {
+            entries.remove(fingerprint, entry)
+            entry.close()
+            throw timeout
         }
         val json = JSONObject(body)
         if (method == "play") {
-            resolvePlay(json, site, params)
+            resolvePlay(json, site, params, budgetEnd, entry.address)
             playbackScope = entry.scope
         }
         rewrite(json, entry.address)
@@ -80,10 +89,29 @@ class SpiderRuntime(private val context: Context, private val artifacts: Artifac
             override fun webParse(url: String, headers: String): String =
                 resolver.resolve(url, runCatching { JSONObject(headers) }.getOrNull()).getString("url")
         }
+        // Guard 加固壳把真正的爬虫实例放在父类 Spider 类型的私有字段里，壳本身不重写 initApi，
+        // 只设外层会导致内部实例的 spiderApi 和 siteKey 为空。
+        val inner = runCatching {
+            var cls: Class<*>? = instance.javaClass
+            var found: Any? = null
+            while (cls != null && found == null) {
+                for (field in cls.declaredFields) {
+                    if (field.type.name == "com.github.catvod.crawler.Spider") {
+                        field.isAccessible = true
+                        found = field.get(instance)
+                        if (found != null) break
+                    }
+                }
+                cls = cls.superclass
+            }
+            found
+        }.getOrNull()
         try {
           entry.call {
-            instance.javaClass.methods.firstOrNull { it.name == "initApi" && it.parameterTypes.size == 1 }?.invoke(instance, api)
-            runCatching { instance.javaClass.getField("siteKey").set(instance, site.optString("upstreamKey", site.getString("key"))) }
+            for (target in listOfNotNull(instance, inner).distinct()) {
+                target.javaClass.methods.firstOrNull { it.name == "initApi" && it.parameterTypes.size == 1 }?.invoke(target, api)
+                runCatching { target.javaClass.getField("siteKey").set(target, site.optString("upstreamKey", site.getString("key"))) }
+            }
             val ext = site.opt("ext").let { if (it == null || it == JSONObject.NULL) "" else it.toString() }
             val init = instance.javaClass.methods.firstOrNull { it.name == "init" && it.parameterTypes.size == 2 }
             if (init != null) init.invoke(instance, pluginContext, ext)
@@ -95,28 +123,50 @@ class SpiderRuntime(private val context: Context, private val artifacts: Artifac
         }
     }
 
-    private fun resolvePlay(result: JSONObject, site: JSONObject, params: JSONObject) {
+    private fun resolvePlay(
+        result: JSONObject,
+        site: JSONObject,
+        params: JSONObject,
+        budgetEnd: Long,
+        entryAddress: String,
+    ) {
         val value = result.opt("url")
-        val url = when (value) {
-            is String -> value
-            is JSONArray -> if (value.length() >= 2) value.getString(1) else ""
+        var url = when (value) {
+            is String -> value.trim()
+            is JSONArray -> {
+                val strings = (0 until value.length()).mapNotNull {
+                    (value.opt(it) as? String)?.trim()?.takeIf(String::isNotEmpty)
+                }
+                strings.firstOrNull { it.startsWith("http://", true) || it.startsWith("https://", true) }
+                    ?: strings.getOrNull(1) ?: strings.firstOrNull() ?: ""
+            }
             is JSONObject -> value.optJSONArray("values")?.optJSONObject(0)?.optString("v") ?: ""
             else -> ""
         }
+        val playPrefix = result.optString("playUrl").trim()
+        if (playPrefix.isNotEmpty() && url.isNotEmpty() && !url.startsWith(playPrefix)) url = playPrefix + url
+        if (url.startsWith("proxy://", ignoreCase = true)) {
+            val rest = url.substring("proxy://".length).removePrefix("?")
+            url = "$entryAddress/proxy" + if (rest.isEmpty()) "" else "?$rest"
+        }
         require(url.isNotBlank()) { "插件没有返回播放地址" }
         result.put("url", url)
-        val needsParse = result.optInt("parse", 0) != 0 || result.optInt("jx", 0) != 0
+        val needsParse = isFlagEnabled(result, "parse") || isFlagEnabled(result, "jx")
         if (!needsParse) return
         val parsers = site.optJSONObject("runtimeConfig")?.optJSONArray("parses") ?: JSONArray()
-        val candidates = (0 until parsers.length()).mapNotNull { parsers.optJSONObject(it) }.take(3)
+        val candidates = (0 until parsers.length()).mapNotNull { parsers.optJSONObject(it) }
+            .filter { it.optInt("type") == 1 }.take(4)
         for (parser in candidates) {
-            if (parser.optInt("type") != 1) continue
+            if (budgetEnd - System.currentTimeMillis() < 3_000L) break
             try {
                 val base = parser.getString("url")
-                val endpoint = if (base.startsWith("./") || base.startsWith("../"))
+                val rawEndpoint = if (base.startsWith("./") || base.startsWith("../"))
                     java.net.URI(site.getString("configUrl")).resolve(base).toString() else base
-                val headers = stringMap(parser.optJSONObject("ext")?.optJSONObject("header"))
-                val connection = PluginNetwork.open(endpoint + URLEncoder.encode(url, "UTF-8"), headers)
+                val encodedUrl = URLEncoder.encode(url, "UTF-8")
+                val endpoint = if (rawEndpoint.contains("{url}")) rawEndpoint.replace("{url}", encodedUrl)
+                    else rawEndpoint + encodedUrl
+                val headers = stringMap(parser.optJSONObject("ext")?.optJSONObject("header") ?: parser.optJSONObject("header") ?: parser.optJSONObject("headers"))
+                val connection = PluginNetwork.open(endpoint, headers)
                 val output = java.io.ByteArrayOutputStream()
                 connection.inputStream.use { ArtifactStore.copyBounded(it, output, 1024 * 1024) }
                 connection.disconnect()
@@ -126,15 +176,28 @@ class SpiderRuntime(private val context: Context, private val artifacts: Artifac
                 if (media.isBlank()) continue
                 PluginNetwork.requirePublic(media)
                 result.put("url", media).put("parse", 0).put("jx", 0)
-                result.put("header", resolved.opt("header") ?: JSONObject(headers))
+                result.put("header", resolved.opt("header") ?: resolved.opt("headers") ?: JSONObject(headers))
                 return
             } catch (_: Exception) { /* Try the next declared parser. */ }
         }
-        val sniffed = resolver.resolve(url, result.opt("header").let {
+        val remainingMs = budgetEnd - System.currentTimeMillis()
+        if (remainingMs < 2_000L) throw TimeoutException("解析播放地址超时")
+        val rawHeaders = result.opt("header") ?: result.opt("headers")
+        val sniffed = resolver.resolve(url, rawHeaders.let {
             if (it is JSONObject) it else if (it is String) runCatching { JSONObject(it) }.getOrNull() else null
-        }, site.optString("click"))
+        }, site.optString("click"), timeoutMs = remainingMs.coerceAtMost(12_000L))
         result.put("url", sniffed.getString("url")).put("header", sniffed.getJSONObject("header"))
             .put("parse", 0).put("jx", 0)
+    }
+
+    private fun isFlagEnabled(json: JSONObject, key: String): Boolean = when (val v = json.opt(key)) {
+        is Boolean -> v
+        is Number -> v.toInt() != 0
+        is String -> when (v.trim().lowercase()) {
+            "true", "yes", "1" -> true
+            else -> (v.toIntOrNull() ?: 0) != 0
+        }
+        else -> false
     }
 
     private fun rewrite(value: Any, address: String) {
@@ -165,7 +228,7 @@ class SpiderRuntime(private val context: Context, private val artifacts: Artifac
         val active = AtomicInteger()
         @Volatile var usedAt = System.currentTimeMillis()
         private val executor = ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, ArrayBlockingQueue(16))
-        fun <T> call(block: () -> T): T {
+        fun <T> call(timeoutMs: Long = 25_000L, block: () -> T): T {
             active.incrementAndGet(); usedAt = System.currentTimeMillis()
             var future: Future<T>? = null
             try {
@@ -173,7 +236,7 @@ class SpiderRuntime(private val context: Context, private val artifacts: Artifac
                     Thread.currentThread().contextClassLoader = loader
                     block()
                 })
-                return future.get(25, TimeUnit.SECONDS)
+                return future.get(timeoutMs, TimeUnit.MILLISECONDS)
             } catch (error: TimeoutException) {
                 future?.cancel(true); throw error
             } finally { active.decrementAndGet() }
@@ -183,14 +246,24 @@ class SpiderRuntime(private val context: Context, private val artifacts: Artifac
                 ?: error("插件缺少方法：$name")
             return method.invoke(instance, *args)
         }
-        fun proxy(params: Map<String, String>): Array<*> = call {
-            val own = instance.javaClass.methods.firstOrNull { it.name == "proxy" && it.parameterTypes.size == 1 }
-            val result = own?.invoke(instance, params)
-                ?: runCatching {
-                    loader.loadClass("com.github.catvod.spider.Proxy").getMethod("proxy", Map::class.java).invoke(null, params)
-                }.getOrNull()
-                ?: loader.loadClass("com.github.catvod.spider.Init").getMethod("proxyInvoke", Map::class.java).invoke(null, params)
-            result as? Array<*> ?: error("插件代理响应无效")
+        // 代理分片请求并发执行，不排进 play/detail 的单线程队列，避免拉流被其他调用阻塞。
+        fun proxy(params: Map<String, String>): Array<*> {
+            active.incrementAndGet(); usedAt = System.currentTimeMillis()
+            val thread = Thread.currentThread()
+            val previousLoader = thread.contextClassLoader
+            thread.contextClassLoader = loader
+            try {
+                val own = instance.javaClass.methods.firstOrNull { it.name == "proxy" && it.parameterTypes.size == 1 }
+                val result = own?.invoke(instance, params)
+                    ?: runCatching {
+                        loader.loadClass("com.github.catvod.spider.Proxy").getMethod("proxy", Map::class.java).invoke(null, params)
+                    }.getOrNull()
+                    ?: loader.loadClass("com.github.catvod.spider.Init").getMethod("proxyInvoke", Map::class.java).invoke(null, params)
+                return result as? Array<*> ?: error("插件代理响应无效")
+            } finally {
+                thread.contextClassLoader = previousLoader
+                active.decrementAndGet()
+            }
         }
         fun close() {
             runCatching { executor.execute { runCatching { invoke("destroy") } } }

@@ -163,11 +163,20 @@ class NativeEngine
     _resetCachedState();
     _bufferingCtrl.add(true);
 
+    final uri = target.isPrivate
+        ? target.require(url, headers: headers)
+        : Uri.parse(url);
+    // 代理或无 .m3u8 后缀的 HLS 地址（路径含 m3u8 或查询参数带 m3u8）按 HLS 提示给 ExoPlayer，
+    // 避免被当成普通 MP4 文件解析失败。
+    final formatHint = uri.path.toLowerCase().endsWith('.mpd')
+        ? VideoFormat.dash
+        : (uri.toString().toLowerCase().contains('m3u8')
+              ? VideoFormat.hls
+              : null);
     final controller = VideoPlayerController.networkUrl(
-      // Disposing the previous controller may have yielded while the private
-      // session was revoked. Recheck at the actual decoder boundary.
-      target.isPrivate ? target.require(url, headers: headers) : Uri.parse(url),
+      uri,
       httpHeaders: headers,
+      formatHint: formatHint,
     );
     _controller = controller;
     _controllerNotifier.value = controller;
@@ -176,9 +185,9 @@ class NativeEngine
 
     try {
       await controller.initialize().timeout(
-        const Duration(seconds: 20),
+        const Duration(seconds: 30),
         onTimeout: () {
-          throw TimeoutException('打开视频超时（20s）');
+          throw TimeoutException('打开视频超时（30s）');
         },
       );
     } catch (e) {

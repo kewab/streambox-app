@@ -68,5 +68,8 @@ String playbackErrorReason(String raw) {
     return '网络连接中断了';
   }
   if (RegExp(r'\b5\d\d\b').hasMatch(e)) return '视频服务器暂时出错了';
+  if (has(['source error', 'playbackexception', 'httpdatasource'])) {
+    return '播放器拉取地址失败，可换线路重试';
+  }
   return '没有返回可以播放的视频';
 }
